@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInterpreter } from './interpreter';
 import { commonPrefix, createTerminal, type Line, type Terminal } from './terminal';
+import { buildTree } from './vfs';
 
 function setup(onCommand = vi.fn(async (input: string): Promise<Line[]> => [[{ text: `ran ${input}` }]])) {
   document.body.innerHTML = '';
@@ -118,6 +120,42 @@ describe('createTerminal', () => {
     const context = setup();
     context.terminal.destroy();
     expect(context.host.querySelector('.terminal')).toBeNull();
+  });
+
+  it('repaints the prompt and title after cd', async () => {
+    document.body.innerHTML = '';
+    const host = document.createElement('div');
+    document.body.append(host);
+
+    let cwd = '~';
+    const root = buildTree([]);
+    const terminal = createTerminal({
+      host,
+      greeting: [],
+      getCwd: () => cwd,
+      hostname: 'test',
+      complete: () => [],
+      onCommand: createInterpreter({
+        getRoot: () => root,
+        getCwd: () => cwd,
+        setCwd: (path) => {
+          cwd = path;
+        },
+        getPosts: () => [],
+      }),
+    });
+
+    const input = host.querySelector<HTMLInputElement>('.terminal-input');
+    const form = host.querySelector<HTMLFormElement>('.terminal-inputline');
+    if (!input || !form) throw new Error('terminal did not render');
+
+    input.value = 'cd blog';
+    await submit(form);
+
+    expect(cwd).toBe('~/blog');
+    expect(host.querySelector('.prompt-user')?.textContent).toBe('~/blog');
+    expect(host.querySelector('.terminal-title')?.textContent).toBe('test: ~/blog');
+    terminal.destroy();
   });
 });
 
