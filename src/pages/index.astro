@@ -1,34 +1,55 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import HomeTerminal from '../components/HomeTerminal.svelte';
+import { getPublishedPosts, serializePost } from '../lib/posts';
+import { bootLines } from '../lib/shell/boot';
+
+const posts = [...(await getPublishedPosts())]
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
+  .map(serializePost);
+
+const lines = await bootLines(posts);
 ---
 
 <BaseLayout title="~/">
-  <div class="prompt-line">
-    <span class="prompt-user">~</span>
-    <span class="prompt-sep">$</span>
-    <span class="prompt-cmd">whoami</span>
-  </div>
-  <p class="intro">
-    Thomas — data practitioner with 6+ years building production-grade data systems and ML-powered tooling.
-    I write about data engineering, ML, and the tools I use along the way.
-  </p>
-
-  <div class="prompt-line">
-    <span class="prompt-user">~</span>
-    <span class="prompt-sep">$</span>
-    <span class="prompt-cmd">ls</span>
-  </div>
-
-  <div class="ls-listing">
-    <div class="ls-row">
-      <span class="ls-date"></span>
-      <span class="ls-size">-</span>
-      <a href="/about/" data-nav-item>about.md</a>
-    </div>
-    <div class="ls-row">
-      <span class="ls-date"></span>
-      <span class="ls-size">-</span>
+  <div class="home-shell">
+    <nav class="home-nav" aria-label="Site">
+      <a href="/" aria-current="page" data-nav-item>~/</a>
+      <a href="/about/" data-nav-item>whoami</a>
       <a href="/blog/" data-nav-item>blog</a>
+      <a href="/rss.xml" data-nav-item>rss</a>
+    </nav>
+
+    <h1 class="sr-only">Thomas' Blog</h1>
+
+    <div class="home-viewport">
+      <section class="boot-transcript" aria-label="Terminal session">
+        <div class="boot-bar"><p class="boot-title">thomas@blog: ~</p></div>
+        <div class="boot-body">
+          {
+            lines.map((line) => (
+              <p class="boot-line">
+                {line.length === 0
+                  ? '\u00a0'
+                  : line.map((segment) =>
+                      segment.href ? (
+                        <a href={segment.href}>{segment.text}</a>
+                      ) : segment.tone ? (
+                        <span class={`tone-${segment.tone}`}>{segment.text}</span>
+                      ) : (
+                        segment.text
+                      ),
+                    )}
+              </p>
+            ))
+          }
+          <div class="boot-input">
+            <span class="prompt-user">~</span><span class="prompt-sep"> $</span><span class="boot-cursor" aria-hidden="true"></span>
+          </div>
+        </div>
+      </section>
+
+      <HomeTerminal client:idle initialPosts={posts} />
     </div>
   </div>
 </BaseLayout>

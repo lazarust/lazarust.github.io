@@ -3,9 +3,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import { getCollection, render, type CollectionEntry } from 'astro:content';
 
 const pages = await getCollection('pages');
-const about = pages.find((p: CollectionEntry<'pages'>) => p.id === 'about');
+const about = pages.find((p: CollectionEntry<'pages'>) => p.id === 'whoami');
 if (!about) {
-  throw new Error('about.md not found in src/content/pages/');
+  throw new Error('whoami.md not found in src/content/pages/');
 }
 const { Content } = await render(about);
 ---
@@ -15,7 +15,7 @@ const { Content } = await render(about);
   <div class="prompt-line">
     <span class="prompt-user">~</span>
     <span class="prompt-sep">$</span>
-    <span class="prompt-cmd">cat about.md</span>
+    <span class="prompt-cmd">cat whoami.md</span>
   </div>
   <article class="post-content">
     <Content />
