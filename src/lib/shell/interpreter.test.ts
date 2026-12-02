@@ -45,14 +45,14 @@ afterEach(() => {
 describe('ls', () => {
   it('lists directories first with a trailing slash', async () => {
     const { run } = setup();
-    expect(text(await run('ls'))).toBe('blog/  about.md  rss.xml');
+    expect(text(await run('ls'))).toBe('blog/  rss.xml  whoami.md');
   });
 
   it('links entries that have a route', async () => {
     const { run } = setup();
     const line = (await run('ls'))[0] ?? [];
     expect(line.find((segment) => segment.text === 'blog/')?.href).toBe('/blog/');
-    expect(line.find((segment) => segment.text === 'about.md')?.href).toBe('/about/');
+    expect(line.find((segment) => segment.text === 'whoami.md')?.href).toBe('/about/');
   });
 
   it('prints one dated line per post in long mode', async () => {
@@ -84,7 +84,7 @@ describe('cd and pwd', () => {
 
   it('rejects files and paths above home', async () => {
     const { run } = setup();
-    expect(text(await run('cd about.md'))).toContain('not a directory');
+    expect(text(await run('cd whoami.md'))).toContain('not a directory');
     expect(text(await run('cd ..'))).toContain('traverses above');
   });
 });
@@ -103,9 +103,55 @@ describe('cat', () => {
     expect(fetch).toHaveBeenCalledWith('/posts/a-post.json');
   });
 
+  it('renders markdown links and bare URLs as clickable segments', async () => {
+    const md = [
+      '## Using [Zed](https://zed.dev)',
+      'Try [Obsidian](https://obsidian.md/) and https://bsky.app/profile/lazarust.bsky.social!',
+      'See <https://example.com> or [about](/about/) or [bad](javascript:alert(1)).',
+      'Inline code `[not a link](https://example.com)` stays literal.',
+      '```yml',
+      'site_url: https://example.com',
+      '```',
+    ].join('\n');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ text: md }) })),
+    );
+    const { run } = setup();
+
+    const lines = await run('cat blog/a-post.md');
+
+    expect(lines[0]).toEqual([
+      { text: 'Using ', tone: 'bold' },
+      { text: 'Zed', href: 'https://zed.dev', tone: 'bold' },
+    ]);
+    expect(lines[1]).toEqual([
+      { text: 'Try ' },
+      { text: 'Obsidian', href: 'https://obsidian.md/' },
+      { text: ' and ' },
+      {
+        text: 'https://bsky.app/profile/lazarust.bsky.social',
+        href: 'https://bsky.app/profile/lazarust.bsky.social',
+      },
+      { text: '!' },
+    ]);
+    expect(lines[2]).toEqual([
+      { text: 'See ' },
+      { text: 'https://example.com', href: 'https://example.com' },
+      { text: ' or ' },
+      { text: 'about', href: '/about/' },
+      { text: ' or [bad](javascript:alert(1)).' },
+    ]);
+    expect(lines[3]).toEqual([
+      { text: 'Inline code `[not a link](https://example.com)` stays literal.' },
+    ]);
+    expect(lines[5]).toEqual([{ text: 'site_url: https://example.com', tone: 'muted' }]);
+  });
+
   it('rejects non-post files', async () => {
     const { run } = setup();
-    expect(text(await run('cat about.md'))).toContain('not a post');
+    expect(text(await run('cat whoami.md'))).toContain('not a post');
   });
 
   it('reports fetch failures', async () => {

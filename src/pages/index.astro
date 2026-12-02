@@ -15,7 +15,7 @@ const lines = await bootLines(posts);
   <div class="home-shell">
     <nav class="home-nav" aria-label="Site">
       <a href="/" aria-current="page" data-nav-item>~/</a>
-      <a href="/about/" data-nav-item>about</a>
+      <a href="/about/" data-nav-item>whoami</a>
       <a href="/blog/" data-nav-item>blog</a>
       <a href="/rss.xml" data-nav-item>rss</a>
     </nav>
@@ -43,10 +43,9 @@ const lines = await bootLines(posts);
               </p>
             ))
           }
-        </div>
-        <div class="boot-input">
-          <span class="prompt-user">~</span><span class="prompt-sep"> $</span>
-          <span class="boot-cursor" aria-hidden="true"></span>
+          <div class="boot-input">
+            <span class="prompt-user">~</span><span class="prompt-sep"> $</span><span class="boot-cursor" aria-hidden="true"></span>
+          </div>
         </div>
       </section>
 

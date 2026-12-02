@@ -22,9 +22,16 @@ function setup(onCommand = vi.fn(async (input: string): Promise<Line[]> => [[{ t
   const input = host.querySelector<HTMLInputElement>('.terminal-input');
   const form = host.querySelector<HTMLFormElement>('.terminal-inputline');
   const body = host.querySelector<HTMLElement>('.terminal-body');
-  if (!input || !form || !body) throw new Error('terminal did not render');
+  const scrollback = host.querySelector<HTMLElement>('.terminal-scrollback');
+  const output = host.querySelector<HTMLElement>('.terminal-output');
+  if (!input || !form || !body || !scrollback || !output) throw new Error('terminal did not render');
 
-  return { terminal, host, input, form, body, onCommand };
+  return { terminal, host, input, form, body, scrollback, output, onCommand };
+}
+
+function mockScrollMetrics(el: HTMLElement, { clientHeight, scrollHeight }: { clientHeight: number; scrollHeight: number }) {
+  Object.defineProperty(el, 'clientHeight', { configurable: true, value: clientHeight });
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scrollHeight });
 }
 
 async function submit(form: HTMLFormElement): Promise<void> {
@@ -32,8 +39,8 @@ async function submit(form: HTMLFormElement): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function lines(body: HTMLElement): string[] {
-  return [...body.querySelectorAll('.terminal-line')].map((line) => line.textContent ?? '');
+function lines(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('.terminal-line')].map((line) => line.textContent ?? '');
 }
 
 describe('createTerminal', () => {
@@ -44,14 +51,15 @@ describe('createTerminal', () => {
     terminal = undefined;
   });
 
-  it('renders the greeting, title, and a pinned input row', () => {
+  it('renders the greeting, title, and an inline input row inside the scroll body', () => {
     const context = setup();
     terminal = context.terminal;
 
-    expect(lines(context.body)).toEqual(['hello']);
+    expect(lines(context.output)).toEqual(['hello']);
     expect(context.host.querySelector('.terminal-title')?.textContent).toBe('test: ~');
     expect(context.input.getAttribute('aria-label')).toBe('Type a command');
     expect(context.form.contains(context.input)).toBe(true);
+    expect(context.body.contains(context.form)).toBe(true);
   });
 
   it('echoes the prompt and prints command output', async () => {
@@ -62,7 +70,7 @@ describe('createTerminal', () => {
     await submit(context.form);
 
     expect(context.onCommand).toHaveBeenCalledWith('ls');
-    expect(lines(context.body)).toEqual(['hello', '~ $ ls', 'ran ls']);
+    expect(lines(context.output)).toEqual(['hello', '~ $ ls', 'ran ls']);
     expect(context.input.value).toBe('');
   });
 
@@ -91,15 +99,109 @@ describe('createTerminal', () => {
     expect(context.input.value).toBe('');
   });
 
-  it('clears the scrollback on ctrl+l', () => {
+  it('moves active output to scrollback on ctrl+l without discarding history', () => {
     const context = setup();
     terminal = context.terminal;
+    mockScrollMetrics(context.body, { clientHeight: 400, scrollHeight: 800 });
 
+    context.input.value = 'draft';
     context.input.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }),
     );
 
-    expect(lines(context.body)).toEqual([]);
+    expect(lines(context.output)).toEqual([]);
+    expect(lines(context.scrollback)).toEqual(['hello']);
+    expect(context.input.value).toBe('draft');
+    expect(context.body.scrollTop).toBe(800);
+  });
+
+  it('clears screen and scrollback on clear command and cmd+k', async () => {
+    const context = setup();
+    terminal = context.terminal;
+    mockScrollMetrics(context.body, { clientHeight: 400, scrollHeight: 800 });
+
+    context.input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }),
+    );
+    expect(lines(context.scrollback)).toEqual(['hello']);
+
+    context.input.value = 'clear';
+    await submit(context.form);
+
+    expect(lines(context.output)).toEqual([]);
+    expect(lines(context.scrollback)).toEqual([]);
+    expect(context.body.scrollTop).toBe(0);
+
+    context.input.value = 'ls';
+    await submit(context.form);
+    expect(lines(context.output).length).toBeGreaterThan(0);
+
+    context.input.value = 'keep me';
+    context.input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
+    );
+
+    expect(lines(context.output)).toEqual([]);
+    expect(lines(context.scrollback)).toEqual([]);
+    expect(context.input.value).toBe('keep me');
+  });
+
+  it('supports keyboard scrollback and snaps back to bottom on typing keystrokes', () => {
+    const context = setup();
+    terminal = context.terminal;
+    mockScrollMetrics(context.body, { clientHeight: 400, scrollHeight: 1200 });
+    context.body.scrollTop = 800;
+    context.body.dispatchEvent(new Event('scroll'));
+
+    context.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }));
+    expect(context.body.scrollTop).toBe(424);
+
+    context.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', shiftKey: true, bubbles: true }));
+    expect(context.body.scrollTop).toBe(0);
+
+    context.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+    expect(context.body.scrollTop).toBe(376);
+
+    // Modifier/browser shortcuts should not yank back to bottom
+    context.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', metaKey: true, bubbles: true }));
+    expect(context.body.scrollTop).toBe(376);
+
+    // Typing keystrokes snap back to the live prompt at the bottom
+    context.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
+    expect(context.body.scrollTop).toBe(1200);
+  });
+
+  it('does not yank scrollback when async output arrives while scrolled up', async () => {
+    let resolveCommand!: (lines: Line[]) => void;
+    const pending = new Promise<Line[]>((resolve) => {
+      resolveCommand = resolve;
+    });
+    const context = setup(vi.fn(() => pending));
+    terminal = context.terminal;
+    mockScrollMetrics(context.body, { clientHeight: 400, scrollHeight: 1000 });
+
+    context.input.value = 'cat post.md';
+    context.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    // User scrolls up while waiting for async output
+    context.body.scrollTop = 120;
+    context.body.dispatchEvent(new Event('scroll'));
+
+    resolveCommand([[{ text: 'loaded body' }]]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lines(context.output)).toContain('loaded body');
+    expect(context.body.scrollTop).toBe(120);
+  });
+
+  it('focuses with preventScroll on click so reading scrollback does not jump', () => {
+    const context = setup();
+    terminal = context.terminal;
+    const focusSpy = vi.spyOn(context.input, 'focus');
+
+    context.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
   });
 
   it('handles the history command itself', async () => {
@@ -111,7 +213,7 @@ describe('createTerminal', () => {
     context.input.value = 'history';
     await submit(context.form);
 
-    const output = lines(context.body).join('\n');
+    const output = lines(context.output).join('\n');
     expect(output).toContain('1  ls');
     expect(context.onCommand).toHaveBeenCalledTimes(1);
   });

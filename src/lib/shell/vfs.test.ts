@@ -17,7 +17,7 @@ const root = buildTree(posts);
 
 describe('buildTree', () => {
   it('puts directories first, then files', () => {
-    expect(listChildren(root).map((node) => node.name)).toEqual(['blog', 'about.md', 'rss.xml']);
+    expect(listChildren(root).map((node) => node.name)).toEqual(['blog', 'rss.xml', 'whoami.md']);
   });
 
   it('links each post to its route', () => {

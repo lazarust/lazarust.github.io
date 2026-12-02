@@ -1,5 +1,5 @@
 import type { PostMeta } from '../posts';
-import type { Line, Segment } from './terminal';
+import type { Line, Segment, Tone } from './terminal';
 import { HOME, listChildren, resolvePath, type Node } from './vfs';
 
 const INTRO =
@@ -45,6 +45,92 @@ function entrySegment(entry: Node): Segment {
   };
 }
 
+const INLINE_TOKEN =
+  /`[^`]+`|!?\[([^\]]+)\]\(([^)\s]+(?:\([^)\s]*\)[^)\s]*)*)\)|<((?:https?:\/\/|mailto:)[^\s>]+)>|(https?:\/\/[^\s<>]+)/gi;
+
+function isSafeHref(href: string): boolean {
+  return /^(https?:\/\/|mailto:|\/)/i.test(href);
+}
+
+function splitTrailingPunctuation(rawUrl: string): [url: string, trailing: string] {
+  let url = rawUrl;
+  let trailing = '';
+
+  while (url.length > 0) {
+    const last = url[url.length - 1] ?? '';
+    if ('.,!?;:\'"'.includes(last)) {
+      trailing = last + trailing;
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ')') {
+      const opens = (url.match(/\(/g) ?? []).length;
+      const closes = (url.match(/\)/g) ?? []).length;
+      if (closes > opens) {
+        trailing = last + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    if (last === ']') {
+      const opens = (url.match(/\[/g) ?? []).length;
+      const closes = (url.match(/\]/g) ?? []).length;
+      if (closes > opens) {
+        trailing = last + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+
+  return [url, trailing];
+}
+
+function parseInlineLinks(text: string, tone?: Tone): Line {
+  const segments: Line = [];
+  const pushText = (value: string) => {
+    if (!value) return;
+    const prev = segments[segments.length - 1];
+    if (prev && !prev.href && prev.tone === tone) {
+      prev.text += value;
+    } else {
+      segments.push(tone ? { text: value, tone } : { text: value });
+    }
+  };
+
+  let cursor = 0;
+  INLINE_TOKEN.lastIndex = 0;
+
+  for (const match of text.matchAll(INLINE_TOKEN)) {
+    const index = match.index ?? 0;
+    if (index > cursor) pushText(text.slice(cursor, index));
+
+    const [full, mdLabel, mdHref, autoHref, bareHref] = match;
+
+    if (mdLabel !== undefined && mdHref !== undefined) {
+      if (!full.startsWith('!') && isSafeHref(mdHref)) {
+        segments.push({ text: mdLabel, href: mdHref, ...(tone ? { tone } : {}) });
+      } else {
+        pushText(full);
+      }
+    } else if (autoHref) {
+      segments.push({ text: autoHref, href: autoHref, ...(tone ? { tone } : {}) });
+    } else if (bareHref) {
+      const [url, trailing] = splitTrailingPunctuation(bareHref);
+      if (url) segments.push({ text: url, href: url, ...(tone ? { tone } : {}) });
+      pushText(trailing);
+    } else {
+      pushText(full);
+    }
+
+    cursor = index + full.length;
+  }
+
+  if (cursor < text.length) pushText(text.slice(cursor));
+  return segments.length > 0 ? segments : [tone ? { text, tone } : { text }];
+}
+
 function renderMarkdown(text: string): Line[] {
   let inFence = false;
 
@@ -59,9 +145,9 @@ function renderMarkdown(text: string): Line[] {
       if (inFence) return [{ text: raw, tone: 'muted' }];
 
       const heading = /^#{1,6}\s+(.+)$/.exec(raw);
-      if (heading) return [{ text: heading[1] ?? raw, tone: 'bold' }];
+      if (heading) return parseInlineLinks(heading[1] ?? raw, 'bold');
 
-      return [{ text: raw }];
+      return parseInlineLinks(raw);
     });
 }
 

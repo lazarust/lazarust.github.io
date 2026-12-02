@@ -34,7 +34,7 @@ export function buildTree(posts: PostMeta[]): Node {
   };
 
   const children: Node[] = [
-    { name: 'about.md', kind: 'file', href: '/about/' },
+    { name: 'whoami.md', kind: 'file', href: '/about/' },
     blog,
     { name: 'rss.xml', kind: 'file', href: '/rss.xml' },
   ];
